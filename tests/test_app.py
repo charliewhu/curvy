@@ -3,7 +3,9 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-from curvy.app import PLACEHOLDER, SELECTION_KEY
+from curvy.app import CHART_KEY, PLACEHOLDER, SELECTION_KEY
+from curvy.chart import SELECTED_LINE
+from curvy.curve import generate_dummy_curve
 
 APP_PATH = Path(__file__).parents[1] / "src" / "curvy" / "main.py"
 
@@ -94,6 +96,8 @@ def test_window_control_will_not_go_below_ten_business_days() -> None:
     app.run(timeout=10)
 
     assert not app.exception, [error.message for error in app.exception]
+    start, end = app.slider(key="window").value
+    assert end - start + 1 == 10
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
     assert len(spec["data"][0]["x"]) == 10
 
@@ -119,3 +123,31 @@ def test_app_renders_a_selection_grid_and_the_empty_placeholder() -> None:
     grids = [trace for trace in spec["data"] if trace.get("mode") == "markers"]
     assert len(grids) == 1
     assert any(PLACEHOLDER in caption.value for caption in app.caption)
+
+
+def test_selection_outlines_are_drawn_from_the_widget_state_in_the_same_run() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    today = (
+        generate_dummy_curve()
+        .get_column("date")
+        .unique()
+        .sort()
+        .to_list()[-1]
+        .isoformat()
+    )
+
+    app.session_state[CHART_KEY] = {
+        "selection": {"points": [{"x": today, "y": "0.5"}]}
+    }
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert app.session_state[SELECTION_KEY] == [(today, "0.5")]
+    spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    outlines = [
+        shape
+        for shape in spec["layout"]["shapes"]
+        if shape.get("line", {}).get("color") == SELECTED_LINE
+    ]
+    assert len(outlines) == 1
+    assert outlines[0]["x0"] == today

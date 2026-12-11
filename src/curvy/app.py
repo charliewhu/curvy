@@ -19,6 +19,7 @@ from curvy.service import (
 
 SELECTION_KEY = "selection"
 WINDOW_KEY = "window"
+WINDOW_LAST_KEY = "window_last"
 CHART_KEY = "heatmap"
 PLACEHOLDER = "Select cells to see a total, mean, and net span."
 
@@ -53,6 +54,18 @@ def _clear_selection() -> None:
     st.session_state.pop(CHART_KEY, None)
 
 
+def _clamp_window() -> None:
+    """Keep the two slider handles at least the minimum window apart."""
+    start, end = st.session_state[WINDOW_KEY]
+    if end - start + 1 >= MIN_WINDOW_BUSINESS_DAYS:
+        return
+    last = st.session_state.get(WINDOW_LAST_KEY, end)
+    start = max(0, end - MIN_WINDOW_BUSINESS_DAYS + 1)
+    if end - start + 1 < MIN_WINDOW_BUSINESS_DAYS:
+        end = min(last, start + MIN_WINDOW_BUSINESS_DAYS - 1)
+    st.session_state[WINDOW_KEY] = (start, end)
+
+
 def _event_points(event: object) -> list[object]:
     selection = (
         event.get("selection")
@@ -74,7 +87,7 @@ def _point_xy(point: object) -> tuple[str | None, str | None]:
 
 
 def _label_to_date(view: HeatmapView) -> dict[str, dt.date]:
-    return {date_label(date): date for date in view.dates}
+    return {date.isoformat(): date for date in view.dates}
 
 
 def _render_readout(summary: SelectionSummary) -> None:
@@ -108,12 +121,14 @@ def render(service: HeatmapService) -> None:
 
     dates = service.available_dates()
     last = len(dates) - 1
+    st.session_state[WINDOW_LAST_KEY] = last
     start, end = st.slider(
         "Window (business days)",
         min_value=0,
         max_value=last,
         value=(max(0, last - (MIN_WINDOW_BUSINESS_DAYS - 1)), last),
         key=WINDOW_KEY,
+        on_change=_clamp_window,
         help=f"At least {MIN_WINDOW_BUSINESS_DAYS} business days.",
     )
     window = service.resolve_window(start, end)
@@ -135,25 +150,21 @@ def render(service: HeatmapService) -> None:
         )
         view = service.vs_reference_view(window, reference_tenor=reference_tenor)
 
-    stored = frozenset(
-        (str(x), str(y)) for x, y in st.session_state.get(SELECTION_KEY, [])
-    )
-    event = st.plotly_chart(
-        build_heatmap(view, selected=stored),
+    labels = _label_to_date(view)
+    points = [
+        (x, y)
+        for point in _event_points(st.session_state.get(CHART_KEY))
+        for x, y in [_point_xy(point)]
+        if x in labels and y in view.row_labels
+    ]
+    st.session_state[SELECTION_KEY] = points
+    st.plotly_chart(
+        build_heatmap(view, selected=frozenset(points)),
         width=CHART_WIDTH,
         on_select="rerun",
         selection_mode=("points", "box", "lasso"),
         key=CHART_KEY,
     )
-
-    labels = _label_to_date(view)
-    points = [
-        (x, y)
-        for point in _event_points(event)
-        for x, y in [_point_xy(point)]
-        if x in labels and y in view.row_labels
-    ]
-    st.session_state[SELECTION_KEY] = points
     _render_readout(
         service.summarise_selection(
             view, [(labels[x], y) for x, y in points]

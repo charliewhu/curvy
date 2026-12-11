@@ -2,23 +2,14 @@ import datetime as dt
 
 import polars as pl
 import pytest
+from conftest import business_days
 
 from curvy.curve import TENORS
 from curvy.service import CurveService
 
 
-def _business_days(start: dt.date, count: int) -> list[dt.date]:
-    days: list[dt.date] = []
-    day = start
-    while len(days) < count:
-        if day.weekday() < 5:
-            days.append(day)
-        day += dt.timedelta(days=1)
-    return days
-
-
 def _fake_curve() -> pl.DataFrame:
-    dates = _business_days(dt.date(2026, 11, 30), 12)
+    dates = business_days(dt.date(2026, 11, 30), 12)
     rows = [
         {"date": date, "tenor": tenor, "spread": (tenor + 1) + index * 0.1}
         for index, date in enumerate(dates)
@@ -149,7 +140,7 @@ def test_colour_bounds_follow_the_visible_window(service: CurveService) -> None:
 
 
 def _ramping_curve() -> pl.DataFrame:
-    dates = _business_days(dt.date(2026, 11, 30), 12)
+    dates = business_days(dt.date(2026, 11, 30), 12)
     rows = [
         {
             "date": date,

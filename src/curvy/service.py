@@ -27,7 +27,7 @@ class CurveRepository(Protocol):
 
 @dataclass(frozen=True)
 class HeatmapView:
-    """A date × tenor matrix ready for the chart builder."""
+    """A date × tenor view ready for the chart builder."""
 
     dates: tuple[dt.date, ...]
     row_labels: tuple[str, ...]
@@ -64,7 +64,7 @@ class SelectionSummary:
 
 
 class CurveService:
-    """Owns windowing, reference logic, colour bounds, and later view modes."""
+    """Owns windowing, reference logic, and colour bounds."""
 
     def __init__(self, repository: CurveRepository) -> None:
         self._repository = repository
@@ -141,6 +141,22 @@ class CurveService:
                 end = min(last, start + MIN_WINDOW_BUSINESS_DAYS - 1)
         return tuple(dates[start : end + 1])
 
+    def _spreads_by_date(
+        self, dates: tuple[dt.date, ...]
+    ) -> dict[dt.date, dict[float, float]]:
+        frame = self._validated_curve().filter(pl.col("date").is_in(dates))
+        spreads: dict[dt.date, dict[float, float]] = {}
+        for date, tenor, spread in frame.select(["date", "tenor", "spread"]).iter_rows():
+            spreads.setdefault(date, {})[tenor] = spread
+        return spreads
+
+    @staticmethod
+    def _bounds(
+        rows: Iterable[tuple[str, tuple[float | None, ...]]],
+    ) -> tuple[float, float]:
+        values = [value for _, row in rows for value in row if value is not None]
+        return (min(values), max(values)) if values else (0.0, 1.0)
+
     def vs_reference_view(
         self,
         dates: tuple[dt.date, ...],
@@ -149,10 +165,7 @@ class CurveService:
         if reference_tenor not in TENORS:
             raise ValueError(f"Unknown reference tenor: {reference_tenor}")
 
-        frame = self._validated_curve().filter(pl.col("date").is_in(dates))
-        spreads: dict[dt.date, dict[float, float]] = {}
-        for date, tenor, spread in frame.select(["date", "tenor", "spread"]).iter_rows():
-            spreads.setdefault(date, {})[tenor] = spread
+        spreads = self._spreads_by_date(dates)
 
         visible_dates = tuple(dates)
         rows: list[tuple[str, tuple[float | None, ...], bool]] = []
@@ -172,15 +185,9 @@ class CurveService:
         reference_row = next(
             (index for index, (_, _, is_ref) in enumerate(rows) if is_ref), None
         )
-        scale_values = [
-            value
-            for _, values, is_ref in rows
-            if not is_ref
-            for value in values
-            if value is not None
-        ]
-        zmin = min(scale_values) if scale_values else 0.0
-        zmax = max(scale_values) if scale_values else 1.0
+        zmin, zmax = self._bounds(
+            (label, values) for label, values, _ in rows
+        )
 
         view = HeatmapView(
             dates=visible_dates,
@@ -195,10 +202,7 @@ class CurveService:
 
     def adjacent_steps_view(self, dates: tuple[dt.date, ...]) -> HeatmapView:
         """View each cell as the difference from the preceding tenor."""
-        frame = self._validated_curve().filter(pl.col("date").is_in(dates))
-        spreads: dict[dt.date, dict[float, float]] = {}
-        for date, tenor, spread in frame.select(["date", "tenor", "spread"]).iter_rows():
-            spreads.setdefault(date, {})[tenor] = spread
+        spreads = self._spreads_by_date(dates)
 
         visible_dates = tuple(dates)
         pairs = tuple(itertools.pairwise(TENORS))
@@ -212,9 +216,7 @@ class CurveService:
             )
             for previous, current in pairs
         ]
-        scale_values = [value for _, values in rows for value in values]
-        zmin = min(scale_values) if scale_values else 0.0
-        zmax = max(scale_values) if scale_values else 1.0
+        zmin, zmax = self._bounds(rows)
 
         view = HeatmapView(
             dates=visible_dates,
