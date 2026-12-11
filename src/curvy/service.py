@@ -15,6 +15,8 @@ VS_REFERENCE = "vs reference"
 ADJACENT_STEPS = "adjacent steps"
 VIEW_MODES = (VS_REFERENCE, ADJACENT_STEPS)
 
+MIN_WINDOW_BUSINESS_DAYS = 10
+
 
 class CurveRepository(Protocol):
     """Loads the long-format curve that the service validates and transforms."""
@@ -54,8 +56,27 @@ class CurveService:
             self._validated_curve().get_column("date").unique().sort().to_list()
         )
 
-    def default_window(self, business_days: int = 10) -> tuple[dt.date, ...]:
-        return self.available_dates()[-business_days:]
+    def default_window(
+        self, business_days: int = MIN_WINDOW_BUSINESS_DAYS
+    ) -> tuple[dt.date, ...]:
+        dates = self.available_dates()
+        return self.resolve_window(len(dates) - business_days, len(dates) - 1)
+
+    def resolve_window(self, start: int, end: int) -> tuple[dt.date, ...]:
+        """Slice the history by inclusive index bounds, enforcing the minimum window."""
+        dates = self.available_dates()
+        if not dates:
+            return ()
+        last = len(dates) - 1
+        start = min(max(start, 0), last)
+        end = min(max(end, 0), last)
+        if start > end:
+            start, end = end, start
+        if end - start + 1 < MIN_WINDOW_BUSINESS_DAYS:
+            start = max(0, end - MIN_WINDOW_BUSINESS_DAYS + 1)
+            if end - start + 1 < MIN_WINDOW_BUSINESS_DAYS:
+                end = min(last, start + MIN_WINDOW_BUSINESS_DAYS - 1)
+        return tuple(dates[start : end + 1])
 
     def vs_reference_view(
         self,

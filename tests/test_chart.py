@@ -135,3 +135,70 @@ def test_adjacent_view_scale_and_legend_use_its_own_bounds() -> None:
     annotation_text = [annotation.text for annotation in figure.layout.annotations]
     assert "-.90" in annotation_text
     assert "1.70" in annotation_text
+
+
+def _view_with_dates(count: int) -> HeatmapView:
+    start = dt.date(2026, 12, 10).toordinal() - count - 3
+    dates = tuple(
+        dt.date.fromordinal(start + offset) for offset in range(count)
+    )
+    return HeatmapView(
+        dates=dates,
+        row_labels=("ref", "0.5", "1"),
+        values=(
+            (None,) * count,
+            tuple(0.1 * (index + 1) for index in range(count)),
+            tuple(0.2 * (index + 1) for index in range(count)),
+        ),
+        reference_row=0,
+        zmin=0.1,
+        zmax=0.2 * count,
+    )
+
+
+def test_numbers_are_shown_when_cells_are_wide_enough() -> None:
+    figure = build_heatmap(_view_with_dates(10))
+    overlay = next(
+        (trace for trace in figure.data if trace.type == "scatter" and trace.mode == "text"),
+        None,
+    )
+
+    assert overlay is not None
+    assert len(overlay.text) == 20
+
+
+def test_numbers_hide_when_cells_become_too_narrow() -> None:
+    figure = build_heatmap(_view_with_dates(50))
+
+    overlay = [
+        trace for trace in figure.data if trace.type == "scatter" and trace.mode == "text"
+    ]
+    assert overlay == []
+
+
+def test_headers_thin_out_as_the_window_grows() -> None:
+    narrow = build_heatmap(_view_with_dates(10))
+    wide = build_heatmap(_view_with_dates(50))
+
+    assert len(narrow.layout.xaxis.tickvals) == 10
+    assert len(wide.layout.xaxis.tickvals) < 50
+    assert len(wide.layout.xaxis.tickvals) >= 2
+
+
+def test_legend_bounds_track_the_visible_window() -> None:
+    narrow = build_heatmap(_view_with_dates(10))
+    wide = build_heatmap(_view_with_dates(50))
+
+    narrow_strip = next(
+        trace for trace in narrow.data if trace.type == "heatmap" and len(trace.x) == 256
+    )
+    wide_strip = next(
+        trace for trace in wide.data if trace.type == "heatmap" and len(trace.x) == 256
+    )
+
+    assert narrow_strip.z[0][-1] == pytest.approx(2.0)
+    assert wide_strip.z[0][-1] == pytest.approx(10.0)
+    narrow_text = [annotation.text for annotation in narrow.layout.annotations]
+    wide_text = [annotation.text for annotation in wide.layout.annotations]
+    assert "2.00" in narrow_text
+    assert "10.00" in wide_text

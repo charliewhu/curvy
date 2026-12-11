@@ -9,9 +9,15 @@ import streamlit as st
 
 from curvy.chart import CHART_WIDTH, build_heatmap
 from curvy.curve import format_tenor
-from curvy.service import ADJACENT_STEPS, VIEW_MODES, HeatmapView
+from curvy.service import (
+    ADJACENT_STEPS,
+    MIN_WINDOW_BUSINESS_DAYS,
+    VIEW_MODES,
+    HeatmapView,
+)
 
 SELECTION_KEY = "selection"
+WINDOW_KEY = "window"
 
 
 class HeatmapService(Protocol):
@@ -19,7 +25,9 @@ class HeatmapService(Protocol):
 
     def available_tenors(self) -> tuple[float, ...]: ...
 
-    def default_window(self, business_days: int = 10) -> tuple[dt.date, ...]: ...
+    def available_dates(self) -> tuple[dt.date, ...]: ...
+
+    def resolve_window(self, start: int, end: int) -> tuple[dt.date, ...]: ...
 
     def vs_reference_view(
         self,
@@ -45,9 +53,24 @@ def render(service: HeatmapService) -> None:
         on_change=_clear_selection,
     )
 
-    dates = service.default_window()
+    dates = service.available_dates()
+    last = len(dates) - 1
+    start, end = st.slider(
+        "Window (business days)",
+        min_value=0,
+        max_value=last,
+        value=(max(0, last - (MIN_WINDOW_BUSINESS_DAYS - 1)), last),
+        key=WINDOW_KEY,
+        help=f"At least {MIN_WINDOW_BUSINESS_DAYS} business days.",
+    )
+    window = service.resolve_window(start, end)
+    if len(window) != end - start + 1:
+        st.caption(
+            f"Showing the minimum window of {MIN_WINDOW_BUSINESS_DAYS} business days."
+        )
+
     if mode == ADJACENT_STEPS:
-        view = service.adjacent_steps_view(dates)
+        view = service.adjacent_steps_view(window)
     else:
         reference_tenor = st.selectbox(
             "Reference tenor",
@@ -57,6 +80,6 @@ def render(service: HeatmapService) -> None:
             key="reference_tenor",
             on_change=_clear_selection,
         )
-        view = service.vs_reference_view(dates, reference_tenor=reference_tenor)
+        view = service.vs_reference_view(window, reference_tenor=reference_tenor)
 
     st.plotly_chart(build_heatmap(view), width=CHART_WIDTH)

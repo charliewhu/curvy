@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 import plotly.colors as pc
 import plotly.graph_objects as go
@@ -16,11 +17,34 @@ WHITE_TEXT = "white"
 DARK_TEXT = "#111111"
 REFERENCE_FILL = "#d9d9d9"
 CHART_WIDTH = 1100
+MARGIN_LEFT = 60
+MARGIN_RIGHT = 40
+MARGIN_TOP = 30
+MARGIN_BOTTOM = 50
+PLOT_WIDTH = CHART_WIDTH - MARGIN_LEFT - MARGIN_RIGHT
+MIN_CELL_WIDTH = 26
+MIN_DATE_LABEL_WIDTH = 56
 
 
 def date_label(date: dt.date) -> str:
     """Short weekday plus day of month, e.g. ``Wed 9``."""
     return f"{date:%a} {date.day}"
+
+
+def cell_width(columns: int) -> float:
+    """Server-side estimate of one cell's width at the fixed chart width."""
+    return PLOT_WIDTH / columns if columns else PLOT_WIDTH
+
+
+def numbers_visible(columns: int) -> bool:
+    """Numbers are shown only while cells stay wide enough to hold them."""
+    return cell_width(columns) >= MIN_CELL_WIDTH
+
+
+def visible_tick_labels(labels: list[str]) -> list[str]:
+    """Thin date headers so neighbouring labels never collide."""
+    step = max(1, math.ceil(MIN_DATE_LABEL_WIDTH / cell_width(len(labels))))
+    return labels[::step]
 
 
 def _relative_luminance(rgb: str) -> float:
@@ -121,17 +145,28 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
             }
         )
 
-    figure = go.Figure(data=[heatmap, _text_overlay(view), _legend_strip(view)])
+    traces: list[go.Heatmap | go.Scatter] = [heatmap]
+    if numbers_visible(len(labels)):
+        traces.append(_text_overlay(view))
+    traces.append(_legend_strip(view))
+
+    figure = go.Figure(data=traces)
+    tick_labels = visible_tick_labels(labels)
     figure.update_layout(
         width=CHART_WIDTH,
-        margin={"l": 60, "r": 40, "t": 30, "b": 50},
+        margin={
+            "l": MARGIN_LEFT,
+            "r": MARGIN_RIGHT,
+            "t": MARGIN_TOP,
+            "b": MARGIN_BOTTOM,
+        },
         xaxis={
             "type": "category",
             "categoryorder": "array",
             "categoryarray": labels,
             "tickmode": "array",
-            "tickvals": labels,
-            "ticktext": labels,
+            "tickvals": tick_labels,
+            "ticktext": tick_labels,
             "showgrid": False,
         },
         yaxis={

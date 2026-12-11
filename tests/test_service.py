@@ -109,3 +109,78 @@ def test_adjacent_steps_telescope_to_the_first_to_last_tenor_spread(
         total = sum(row[column] for row in view.values if row[column] is not None)
 
         assert total == pytest.approx(3.0)
+
+
+def test_resolve_window_defaults_to_the_last_ten_business_days(
+    service: CurveService,
+) -> None:
+    dates = service.available_dates()
+
+    assert service.resolve_window(0, len(dates) - 1) == dates
+    assert service.resolve_window(0, 9) == dates[:10]
+
+
+def test_resolve_window_enforces_a_minimum_of_ten_business_days(
+    service: CurveService,
+) -> None:
+    dates = service.available_dates()
+
+    assert service.resolve_window(4, 6) == dates[0:10]
+    assert service.resolve_window(10, 11) == dates[2:12]
+
+
+def test_resolve_window_slices_an_arbitrary_range(service: CurveService) -> None:
+    dates = service.available_dates()
+
+    assert service.resolve_window(2, 12) == dates[2:13]
+    assert service.resolve_window(10, 9) == service.resolve_window(9, 10)
+
+
+def test_colour_bounds_follow_the_visible_window(service: CurveService) -> None:
+    view = service.vs_reference_view(
+        service.resolve_window(0, 9), reference_tenor=0.0
+    )
+    wide = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+
+    assert len(view.dates) == 10
+    assert len(wide.dates) == 12
+
+
+def _ramping_curve() -> pl.DataFrame:
+    dates = _business_days(dt.date(2026, 11, 30), 12)
+    rows = [
+        {
+            "date": date,
+            "tenor": tenor,
+            "spread": (tenor + 1) * (1 + index * 0.1),
+        }
+        for index, date in enumerate(dates)
+        for tenor in TENORS
+    ]
+    return pl.DataFrame(rows)
+
+
+def test_colour_bounds_recompute_for_the_visible_window() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+
+    narrow = service.vs_reference_view(
+        service.resolve_window(0, 9), reference_tenor=0.0
+    )
+    deep = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+
+    assert narrow.zmax < deep.zmax
+    assert narrow.zmin == pytest.approx(0.5)
+    assert deep.zmin == pytest.approx(0.5)
+
+
+def test_adjacent_colour_bounds_recompute_for_the_visible_window() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+
+    narrow = service.adjacent_steps_view(service.resolve_window(0, 9))
+    deep = service.adjacent_steps_view(service.resolve_window(0, 11))
+
+    assert narrow.zmax < deep.zmax
