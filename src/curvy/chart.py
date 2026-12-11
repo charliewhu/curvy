@@ -20,11 +20,13 @@ SELECTED_LINE = "#ff7f0e"
 DELTA_HEADER = "Δ 1d"
 MAIN_X_END = 0.86
 DELTA_X = 0.95
+MAIN_Y_START = 0.16
+LEGEND_Y = 0.035
 CHART_WIDTH = 1100
 MARGIN_LEFT = 60
 MARGIN_RIGHT = 40
 MARGIN_TOP = 30
-MARGIN_BOTTOM = 50
+MARGIN_BOTTOM = 80
 PLOT_WIDTH = CHART_WIDTH - MARGIN_LEFT - MARGIN_RIGHT
 MIN_CELL_WIDTH = 26
 MIN_DATE_LABEL_WIDTH = 56
@@ -211,7 +213,7 @@ def build_heatmap(
                 "x1": today_id,
                 "x0shift": -0.5,
                 "x1shift": 0.5,
-                "y0": 0.08,
+                "y0": MAIN_Y_START,
                 "y1": 1.0,
                 "line": {"color": DARK_TEXT, "width": 2},
                 "fillcolor": "rgba(0,0,0,0)",
@@ -260,7 +262,7 @@ def build_heatmap(
     annotations: list[dict[str, object]] = [
         {
             "x": 0.0,
-            "y": 0.04,
+            "y": LEGEND_Y,
             "xref": "paper",
             "yref": "paper",
             "text": format_value(view.zmin),
@@ -271,7 +273,7 @@ def build_heatmap(
         },
         {
             "x": MAIN_X_END,
-            "y": 0.04,
+            "y": LEGEND_Y,
             "xref": "paper",
             "yref": "paper",
             "text": format_value(view.zmax),
@@ -329,7 +331,7 @@ def build_heatmap(
         yaxis={
             "type": "category",
             "autorange": "reversed",
-            "domain": [0.08, 1.0],
+            "domain": [MAIN_Y_START, 1.0],
             "showgrid": False,
         },
         xaxis2={
@@ -339,7 +341,7 @@ def build_heatmap(
             "fixedrange": True,
         },
         yaxis2={
-            "domain": [0.0, 0.025],
+            "domain": [0.0, 0.02],
             "anchor": "x2",
             "visible": False,
             "fixedrange": True,
