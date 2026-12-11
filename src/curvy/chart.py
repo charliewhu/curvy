@@ -8,7 +8,7 @@ import math
 import plotly.colors as pc
 import plotly.graph_objects as go
 
-from curvy.curve import format_value
+from curvy.curve import format_signed, format_value
 from curvy.service import HeatmapView
 
 VIRIDIS = "Viridis"
@@ -16,6 +16,9 @@ LUMINANCE_THRESHOLD = 0.55
 WHITE_TEXT = "white"
 DARK_TEXT = "#111111"
 REFERENCE_FILL = "#d9d9d9"
+DELTA_HEADER = "Δ 1d"
+MAIN_X_END = 0.86
+DELTA_X = 0.95
 CHART_WIDTH = 1100
 MARGIN_LEFT = 60
 MARGIN_RIGHT = 40
@@ -41,10 +44,16 @@ def numbers_visible(columns: int) -> bool:
     return cell_width(columns) >= MIN_CELL_WIDTH
 
 
-def visible_tick_labels(labels: list[str]) -> list[str]:
+def visible_tick_labels(
+    labels: list[str], must_include: str | None = None
+) -> list[str]:
     """Thin date headers so neighbouring labels never collide."""
     step = max(1, math.ceil(MIN_DATE_LABEL_WIDTH / cell_width(len(labels))))
-    return labels[::step]
+    ticks = labels[::step]
+    if must_include is not None and must_include in labels and must_include not in ticks:
+        ticks.append(must_include)
+        ticks.sort(key=labels.index)
+    return ticks
 
 
 def _relative_luminance(rgb: str) -> float:
@@ -125,6 +134,12 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
         ygap=1,
     )
 
+    today_label = (
+        date_label(view.dates[view.today_index])
+        if view.today_index is not None
+        else None
+    )
+
     shapes: list[dict[str, object]] = []
     if view.reference_row is not None:
         reference_label = view.row_labels[view.reference_row]
@@ -134,7 +149,7 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
                 "xref": "paper",
                 "yref": "y",
                 "x0": 0,
-                "x1": 1,
+                "x1": MAIN_X_END,
                 "y0": reference_label,
                 "y1": reference_label,
                 "y0shift": -0.5,
@@ -144,6 +159,23 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
                 "layer": "below",
             }
         )
+    if today_label is not None:
+        shapes.append(
+            {
+                "type": "rect",
+                "xref": "x",
+                "yref": "paper",
+                "x0": today_label,
+                "x1": today_label,
+                "x0shift": -0.5,
+                "x1shift": 0.5,
+                "y0": 0.08,
+                "y1": 1.0,
+                "line": {"color": DARK_TEXT, "width": 2},
+                "fillcolor": "rgba(0,0,0,0)",
+                "layer": "above",
+            }
+        )
 
     traces: list[go.Heatmap | go.Scatter] = [heatmap]
     if numbers_visible(len(labels)):
@@ -151,7 +183,61 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
     traces.append(_legend_strip(view))
 
     figure = go.Figure(data=traces)
-    tick_labels = visible_tick_labels(labels)
+    tick_labels = visible_tick_labels(labels, must_include=today_label)
+    tick_text = [
+        f"<b>{label}</b>" if label == today_label else label for label in tick_labels
+    ]
+    annotations: list[dict[str, object]] = [
+        {
+            "x": 0.0,
+            "y": 0.04,
+            "xref": "paper",
+            "yref": "paper",
+            "text": format_value(view.zmin),
+            "showarrow": False,
+            "xanchor": "left",
+            "yanchor": "bottom",
+            "font": {"size": 10},
+        },
+        {
+            "x": MAIN_X_END,
+            "y": 0.04,
+            "xref": "paper",
+            "yref": "paper",
+            "text": format_value(view.zmax),
+            "showarrow": False,
+            "xanchor": "right",
+            "yanchor": "bottom",
+            "font": {"size": 10},
+        },
+        {
+            "x": DELTA_X,
+            "y": 1.02,
+            "xref": "paper",
+            "yref": "paper",
+            "text": f"<b>{DELTA_HEADER}</b>",
+            "showarrow": False,
+            "xanchor": "center",
+            "yanchor": "bottom",
+            "font": {"size": 11, "color": DARK_TEXT},
+        },
+    ]
+    changes = view.day_change or tuple(None for _ in view.row_labels)
+    for label, change in zip(view.row_labels, changes, strict=True):
+        annotations.append(
+            {
+                "x": DELTA_X,
+                "y": label,
+                "xref": "paper",
+                "yref": "y",
+                "text": format_signed(change),
+                "showarrow": False,
+                "xanchor": "center",
+                "yanchor": "middle",
+                "font": {"size": 10, "color": DARK_TEXT},
+            }
+        )
+
     figure.update_layout(
         width=CHART_WIDTH,
         margin={
@@ -164,9 +250,10 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
             "type": "category",
             "categoryorder": "array",
             "categoryarray": labels,
+            "domain": [0.0, MAIN_X_END],
             "tickmode": "array",
             "tickvals": tick_labels,
-            "ticktext": tick_labels,
+            "ticktext": tick_text,
             "showgrid": False,
         },
         yaxis={
@@ -176,7 +263,7 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
             "showgrid": False,
         },
         xaxis2={
-            "domain": [0.0, 1.0],
+            "domain": [0.0, MAIN_X_END],
             "anchor": "y2",
             "visible": False,
             "fixedrange": True,
@@ -187,30 +274,7 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
             "visible": False,
             "fixedrange": True,
         },
-        annotations=[
-            {
-                "x": 0.0,
-                "y": 0.04,
-                "xref": "paper",
-                "yref": "paper",
-                "text": format_value(view.zmin),
-                "showarrow": False,
-                "xanchor": "left",
-                "yanchor": "bottom",
-                "font": {"size": 10},
-            },
-            {
-                "x": 1.0,
-                "y": 0.04,
-                "xref": "paper",
-                "yref": "paper",
-                "text": format_value(view.zmax),
-                "showarrow": False,
-                "xanchor": "right",
-                "yanchor": "bottom",
-                "font": {"size": 10},
-            },
-        ],
+        annotations=annotations,
         shapes=shapes,
     )
     return figure

@@ -8,6 +8,7 @@ from polars.testing import assert_frame_equal
 from curvy.curve import (
     TENORS,
     CurveSchema,
+    format_signed,
     format_value,
     generate_dummy_curve,
 )
@@ -112,3 +113,19 @@ def test_non_finite_spread_fails_schema() -> None:
 )
 def test_format_value_matches_display_rules(value: float, expected: str) -> None:
     assert format_value(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.25, "+.25"),
+        (-0.04, "-.04"),
+        (0.0, ".00"),
+        (1.2, "+1.20"),
+        (None, "—"),
+    ],
+)
+def test_format_signed_shows_the_sign_or_a_dash(
+    value: float | None, expected: str
+) -> None:
+    assert format_signed(value) == expected

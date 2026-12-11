@@ -184,3 +184,35 @@ def test_adjacent_colour_bounds_recompute_for_the_visible_window() -> None:
     deep = service.adjacent_steps_view(service.resolve_window(0, 11))
 
     assert narrow.zmax < deep.zmax
+
+
+def test_day_over_day_is_today_minus_yesterday_in_vs_reference() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+
+    view = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+
+    assert view.today_index == 11
+    assert view.day_change[0] is None
+    assert view.day_change[1] == pytest.approx(0.05)
+    assert view.day_change[2] == pytest.approx(0.10)
+
+
+def test_day_over_day_is_today_minus_yesterday_in_adjacent_mode() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+
+    view = service.adjacent_steps_view(service.resolve_window(0, 11))
+
+    assert all(change == pytest.approx(0.05) for change in view.day_change)
+
+
+def test_day_over_day_is_blank_when_today_is_outside_the_window() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+
+    view = service.vs_reference_view(
+        service.resolve_window(0, 9), reference_tenor=0.0
+    )
+
+    assert view.today_index is None
+    assert view.day_change == (None,) * len(view.row_labels)

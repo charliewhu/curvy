@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import polars as pl
@@ -34,6 +34,8 @@ class HeatmapView:
     reference_row: int | None
     zmin: float
     zmax: float
+    today_index: int | None = None
+    day_change: tuple[float | None, ...] = ()
 
 
 class CurveService:
@@ -55,6 +57,42 @@ class CurveService:
         return tuple(
             self._validated_curve().get_column("date").unique().sort().to_list()
         )
+
+    def today(self) -> dt.date | None:
+        """The latest date in the loaded curve, not wall-clock today."""
+        dates = self.available_dates()
+        return dates[-1] if dates else None
+
+    def day_over_day(
+        self,
+        view: HeatmapView,
+    ) -> tuple[float | None, ...]:
+        """Today minus yesterday per displayed row, using the view's own values."""
+        today = self.today()
+        if today is None or today not in view.dates:
+            return tuple(None for _ in view.values)
+        today_index = view.dates.index(today)
+        if today_index == 0:
+            return tuple(None for _ in view.values)
+
+        changes: list[float | None] = []
+        for row_index, row in enumerate(view.values):
+            if row_index == view.reference_row:
+                changes.append(None)
+                continue
+            current = row[today_index]
+            previous = row[today_index - 1]
+            if current is None or previous is None:
+                changes.append(None)
+            else:
+                changes.append(current - previous)
+        return tuple(changes)
+
+    def today_index(self, dates: tuple[dt.date, ...]) -> int | None:
+        today = self.today()
+        if today is None or today not in dates:
+            return None
+        return dates.index(today)
 
     def default_window(
         self, business_days: int = MIN_WINDOW_BUSINESS_DAYS
@@ -119,14 +157,16 @@ class CurveService:
         zmin = min(scale_values) if scale_values else 0.0
         zmax = max(scale_values) if scale_values else 1.0
 
-        return HeatmapView(
+        view = HeatmapView(
             dates=visible_dates,
             row_labels=tuple(label for label, _, _ in rows),
             values=tuple(values for _, values, _ in rows),
             reference_row=reference_row,
             zmin=zmin,
             zmax=zmax,
+            today_index=self.today_index(visible_dates),
         )
+        return replace(view, day_change=self.day_over_day(view))
 
     def adjacent_steps_view(self, dates: tuple[dt.date, ...]) -> HeatmapView:
         """View each cell as the difference from the preceding tenor."""
@@ -151,11 +191,13 @@ class CurveService:
         zmin = min(scale_values) if scale_values else 0.0
         zmax = max(scale_values) if scale_values else 1.0
 
-        return HeatmapView(
+        view = HeatmapView(
             dates=visible_dates,
             row_labels=tuple(label for label, _ in rows),
             values=tuple(values for _, values in rows),
             reference_row=None,
             zmin=zmin,
             zmax=zmax,
+            today_index=self.today_index(visible_dates),
         )
+        return replace(view, day_change=self.day_over_day(view))
