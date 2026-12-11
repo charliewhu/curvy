@@ -3,7 +3,7 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-from curvy.app import SELECTION_KEY
+from curvy.app import PLACEHOLDER, SELECTION_KEY
 
 APP_PATH = Path(__file__).parents[1] / "src" / "curvy" / "main.py"
 
@@ -109,3 +109,13 @@ def test_window_persists_across_reruns() -> None:
     assert tuple(app.slider(key="window").value) == (0, 19)
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
     assert len(spec["data"][0]["x"]) == 20
+
+
+def test_app_renders_a_selection_grid_and_the_empty_placeholder() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    grids = [trace for trace in spec["data"] if trace.get("mode") == "markers"]
+    assert len(grids) == 1
+    assert any(PLACEHOLDER in caption.value for caption in app.caption)

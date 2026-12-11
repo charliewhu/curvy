@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -36,6 +37,30 @@ class HeatmapView:
     zmax: float
     today_index: int | None = None
     day_change: tuple[float | None, ...] = ()
+
+
+@dataclass(frozen=True)
+class ColumnSummary:
+    """Selected values for one date."""
+
+    date: dt.date
+    total: float
+    mean: float
+    net_span: float
+    count: int
+
+
+@dataclass(frozen=True)
+class SelectionSummary:
+    """Aggregated readout for the currently selected cells."""
+
+    grand_total: float
+    columns: tuple[ColumnSummary, ...]
+    count: int
+
+    @property
+    def is_empty(self) -> bool:
+        return self.count == 0
 
 
 class CurveService:
@@ -201,3 +226,48 @@ class CurveService:
             today_index=self.today_index(visible_dates),
         )
         return replace(view, day_change=self.day_over_day(view))
+
+    def summarise_selection(
+        self,
+        view: HeatmapView,
+        selected: Iterable[tuple[dt.date, str]],
+    ) -> SelectionSummary:
+        """Total, per-column sum/mean, and net span of the selected cells."""
+        row_index = {label: index for index, label in enumerate(view.row_labels)}
+        date_index = {date: index for index, date in enumerate(view.dates)}
+        cells: dict[dt.date, list[tuple[int, float]]] = {}
+        for date, label in selected:
+            index = row_index.get(label)
+            if index is None or date not in date_index:
+                continue
+            if view.reference_row is not None and index == view.reference_row:
+                continue
+            value = view.values[index][date_index[date]]
+            if value is None:
+                continue
+            cells.setdefault(date, []).append((index, value))
+
+        columns: list[ColumnSummary] = []
+        count = 0
+        grand_total = 0.0
+        for date in view.dates:
+            if date not in cells:
+                continue
+            values = [value for _, value in sorted(cells[date])]
+            total = sum(values)
+            count += len(values)
+            grand_total += total
+            columns.append(
+                ColumnSummary(
+                    date=date,
+                    total=total,
+                    mean=total / len(values),
+                    net_span=values[-1] - values[0],
+                    count=len(values),
+                )
+            )
+        return SelectionSummary(
+            grand_total=grand_total,
+            columns=tuple(columns),
+            count=count,
+        )

@@ -2,7 +2,7 @@ import datetime as dt
 
 import pytest
 
-from curvy.chart import build_heatmap
+from curvy.chart import SELECTED_LINE, build_heatmap
 from curvy.service import HeatmapView
 
 
@@ -275,3 +275,32 @@ def test_today_emphasis_is_absent_when_today_is_not_visible() -> None:
     assert [shape for shape in figure.layout.shapes if shape.type == "rect" and shape.x0 == "Thu 10"] == []
     assert not any("<b>" in text for text in figure.layout.xaxis.ticktext)
     assert _delta_texts(figure) == {"ref": "—", "0.5": "—"}
+
+
+def test_selection_grid_covers_every_non_reference_cell() -> None:
+    figure = build_heatmap(_view_with_today())
+
+    grid = next(
+        trace for trace in figure.data if trace.type == "scatter" and trace.mode == "markers"
+    )
+
+    assert "ref" not in list(grid.y)
+    assert len(grid.x) == 4
+    assert set(grid.y) == {"0.5", "1"}
+
+
+def test_selected_cells_are_outlined_and_the_reference_row_is_not() -> None:
+    figure = build_heatmap(
+        _view_with_today(),
+        selected=frozenset({("Thu 10", "0.5"), ("Thu 10", "ref")}),
+    )
+
+    outlines = [
+        shape
+        for shape in figure.layout.shapes
+        if shape.line.color == SELECTED_LINE
+    ]
+
+    assert len(outlines) == 1
+    assert outlines[0].x0 == "Thu 10"
+    assert outlines[0].y0 == "0.5"
