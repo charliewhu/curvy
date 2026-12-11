@@ -1,0 +1,94 @@
+import datetime as dt
+
+import pytest
+
+from curvy.chart import build_heatmap
+from curvy.service import HeatmapView
+
+
+def _view() -> HeatmapView:
+    return HeatmapView(
+        dates=(dt.date(2026, 12, 9), dt.date(2026, 12, 10)),
+        row_labels=("ref", "0.5", "1", "1.5", "2", "2.5", "3"),
+        values=(
+            (None, None),
+            (0.5, 0.75),
+            (1.0, 1.25),
+            (1.5, 1.75),
+            (2.0, 2.25),
+            (2.5, 2.75),
+            (3.0, 3.25),
+        ),
+        reference_row=0,
+        zmin=0.5,
+        zmax=3.25,
+    )
+
+
+def test_heatmap_trace_structure() -> None:
+    figure = build_heatmap(_view())
+    heatmap = figure.data[0]
+
+    assert heatmap.type == "heatmap"
+    assert heatmap.showscale is False
+    assert heatmap.zmin == pytest.approx(0.5)
+    assert heatmap.zmax == pytest.approx(3.25)
+    assert list(heatmap.x) == ["Wed 9", "Thu 10"]
+    assert list(heatmap.y) == ["ref", "0.5", "1", "1.5", "2", "2.5", "3"]
+    assert list(heatmap.z[0]) == [None, None]
+    assert list(heatmap.z[1]) == [0.5, 0.75]
+    stops = [stop[1] for stop in heatmap.colorscale]
+    assert stops[0] == "#440154"
+    assert stops[-1] == "#fde725"
+
+
+def test_axes_are_categorical_with_spot_at_the_top() -> None:
+    figure = build_heatmap(_view())
+
+    assert figure.layout.xaxis.type == "category"
+    assert figure.layout.xaxis.categoryarray == ("Wed 9", "Thu 10")
+    assert figure.layout.yaxis.type == "category"
+    assert figure.layout.yaxis.autorange == "reversed"
+
+
+def test_reference_row_is_grey_and_excluded_from_the_scale() -> None:
+    figure = build_heatmap(_view())
+
+    reference_shapes = [
+        shape
+        for shape in figure.layout.shapes
+        if shape.type == "rect" and shape.fillcolor == "#d9d9d9"
+    ]
+
+    assert len(reference_shapes) == 1
+    assert reference_shapes[0].y0 == "ref"
+    assert reference_shapes[0].y1 == "ref"
+    assert figure.data[0].zmin == pytest.approx(0.5)
+
+
+def test_text_overlay_prints_formatted_values_with_readable_colours() -> None:
+    figure = build_heatmap(_view())
+    overlay = next(trace for trace in figure.data if trace.type == "scatter" and trace.mode == "text")
+
+    assert len(overlay.text) == 12
+    assert ".50" in overlay.text
+    assert "3.00" in overlay.text
+    assert "ref" not in list(overlay.y)
+    assert set(overlay.textfont.color) <= {"white", "#111111"}
+    assert len(set(overlay.textfont.color)) == 2
+
+
+def test_legend_strip_shows_window_minimum_and_maximum() -> None:
+    figure = build_heatmap(_view())
+    strips = [
+        trace
+        for trace in figure.data
+        if trace.type == "heatmap" and len(trace.x) == 256
+    ]
+
+    assert len(strips) == 1
+    assert strips[0].z[0][0] == pytest.approx(0.5)
+    assert strips[0].z[0][-1] == pytest.approx(3.25)
+    annotation_text = [annotation.text for annotation in figure.layout.annotations]
+    assert ".50" in annotation_text
+    assert "3.25" in annotation_text

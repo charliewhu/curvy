@@ -1,0 +1,87 @@
+import datetime as dt
+
+import polars as pl
+import pytest
+
+from curvy.curve import TENORS
+from curvy.service import CurveService
+
+
+def _business_days(start: dt.date, count: int) -> list[dt.date]:
+    days: list[dt.date] = []
+    day = start
+    while len(days) < count:
+        if day.weekday() < 5:
+            days.append(day)
+        day += dt.timedelta(days=1)
+    return days
+
+
+def _fake_curve() -> pl.DataFrame:
+    dates = _business_days(dt.date(2026, 11, 30), 12)
+    rows = [
+        {"date": date, "tenor": tenor, "spread": (tenor + 1) + index * 0.1}
+        for index, date in enumerate(dates)
+        for tenor in TENORS
+    ]
+    return pl.DataFrame(rows)
+
+
+class InMemoryCurveRepository:
+    def __init__(self, curve: pl.DataFrame) -> None:
+        self._curve = curve
+
+    def load_curve(self) -> pl.DataFrame:
+        return self._curve
+
+
+@pytest.fixture
+def service() -> CurveService:
+    return CurveService(InMemoryCurveRepository(_fake_curve()))
+
+
+def test_default_window_is_last_10_business_days(service: CurveService) -> None:
+    dates = service.available_dates()
+
+    assert len(dates) == 12
+    assert service.default_window() == dates[-10:]
+
+
+def test_vs_reference_subtracts_spot_and_blanks_reference_row(
+    service: CurveService,
+) -> None:
+    view = service.vs_reference_view(service.default_window(), reference_tenor=0.0)
+
+    assert view.dates == service.default_window()
+    assert view.row_labels[0] == "ref"
+    assert view.reference_row == 0
+    assert view.values[0] == (None,) * len(view.dates)
+    assert view.values[1] == pytest.approx((0.5,) * len(view.dates))
+
+
+def test_colour_bounds_exclude_reference_row(service: CurveService) -> None:
+    view = service.vs_reference_view(service.default_window(), reference_tenor=0.0)
+
+    assert view.zmin == pytest.approx(0.5)
+    assert view.zmax == pytest.approx(3.0)
+
+
+def test_reference_tenor_can_be_any_tenor(service: CurveService) -> None:
+    view = service.vs_reference_view(service.default_window(), reference_tenor=1.0)
+
+    assert view.reference_row == 2
+    assert view.row_labels[2] == "ref"
+    assert view.values[2] == (None,) * len(view.dates)
+    assert view.values[0] == pytest.approx((-1.0,) * len(view.dates))
+    assert view.values[3] == pytest.approx((0.5,) * len(view.dates))
+    assert view.zmin == pytest.approx(-1.0)
+    assert view.zmax == pytest.approx(2.0)
+
+
+def test_view_only_uses_requested_dates(service: CurveService) -> None:
+    window = service.default_window()[:2]
+
+    view = service.vs_reference_view(window, reference_tenor=0.0)
+
+    assert view.dates == window
+    assert len(view.values[0]) == 2

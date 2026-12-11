@@ -1,0 +1,103 @@
+"""The injected service that turns a repository curve into display views."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import Protocol
+
+import polars as pl
+
+from curvy.curve import TENORS, CurveSchema, format_tenor
+
+
+class CurveRepository(Protocol):
+    """Loads the long-format curve that the service validates and transforms."""
+
+    def load_curve(self) -> pl.DataFrame: ...
+
+
+@dataclass(frozen=True)
+class HeatmapView:
+    """A date × tenor matrix ready for the chart builder."""
+
+    dates: tuple[dt.date, ...]
+    row_labels: tuple[str, ...]
+    values: tuple[tuple[float | None, ...], ...]
+    reference_row: int | None
+    zmin: float
+    zmax: float
+
+
+class CurveService:
+    """Owns windowing, reference logic, colour bounds, and later view modes."""
+
+    def __init__(self, repository: CurveRepository) -> None:
+        self._repository = repository
+        self._curve: pl.DataFrame | None = None
+
+    def _validated_curve(self) -> pl.DataFrame:
+        if self._curve is None:
+            self._curve = CurveSchema.validate(self._repository.load_curve())
+        return self._curve
+
+    def available_tenors(self) -> tuple[float, ...]:
+        return TENORS
+
+    def available_dates(self) -> tuple[dt.date, ...]:
+        return tuple(
+            self._validated_curve().get_column("date").unique().sort().to_list()
+        )
+
+    def default_window(self, business_days: int = 10) -> tuple[dt.date, ...]:
+        return self.available_dates()[-business_days:]
+
+    def vs_reference_view(
+        self,
+        dates: tuple[dt.date, ...],
+        reference_tenor: float = 0.0,
+    ) -> HeatmapView:
+        if reference_tenor not in TENORS:
+            raise ValueError(f"Unknown reference tenor: {reference_tenor}")
+
+        frame = self._validated_curve().filter(pl.col("date").is_in(dates))
+        spreads: dict[dt.date, dict[float, float]] = {}
+        for date, tenor, spread in frame.select(["date", "tenor", "spread"]).iter_rows():
+            spreads.setdefault(date, {})[tenor] = spread
+
+        visible_dates = tuple(dates)
+        rows: list[tuple[str, tuple[float | None, ...], bool]] = []
+        for tenor in TENORS:
+            is_reference = tenor == reference_tenor
+            if is_reference:
+                values: tuple[float | None, ...] = (None,) * len(visible_dates)
+                label = "ref"
+            else:
+                values = tuple(
+                    spreads[date][tenor] - spreads[date][reference_tenor]
+                    for date in visible_dates
+                )
+                label = format_tenor(tenor)
+            rows.append((label, values, is_reference))
+
+        reference_row = next(
+            (index for index, (_, _, is_ref) in enumerate(rows) if is_ref), None
+        )
+        scale_values = [
+            value
+            for _, values, is_ref in rows
+            if not is_ref
+            for value in values
+            if value is not None
+        ]
+        zmin = min(scale_values) if scale_values else 0.0
+        zmax = max(scale_values) if scale_values else 1.0
+
+        return HeatmapView(
+            dates=visible_dates,
+            row_labels=tuple(label for label, _, _ in rows),
+            values=tuple(values for _, values, _ in rows),
+            reference_row=reference_row,
+            zmin=zmin,
+            zmax=zmax,
+        )
