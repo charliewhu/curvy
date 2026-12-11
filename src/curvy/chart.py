@@ -16,6 +16,7 @@ LUMINANCE_THRESHOLD = 0.55
 WHITE_TEXT = "white"
 DARK_TEXT = "#111111"
 REFERENCE_FILL = "#d9d9d9"
+SELECTED_LINE = "#ff7f0e"
 DELTA_HEADER = "Δ 1d"
 MAIN_X_END = 0.86
 DELTA_X = 0.95
@@ -101,6 +102,32 @@ def _text_overlay(view: HeatmapView) -> go.Scatter:
     )
 
 
+def _selection_grid(view: HeatmapView) -> go.Scatter:
+    """Invisible cell-centre markers; heatmap cells themselves are not selectable."""
+    dates = [date_label(date) for date in view.dates]
+    xs: list[str] = []
+    ys: list[str] = []
+    for index, (row_label, values) in enumerate(
+        zip(view.row_labels, view.values, strict=True)
+    ):
+        if view.reference_row is not None and index == view.reference_row:
+            continue
+        for date, value in zip(dates, values, strict=True):
+            if value is None:
+                continue
+            xs.append(date)
+            ys.append(row_label)
+
+    return go.Scatter(
+        x=xs,
+        y=ys,
+        mode="markers",
+        marker={"size": 12, "color": "rgba(0,0,0,0)"},
+        hoverinfo="skip",
+        showlegend=False,
+    )
+
+
 def _legend_strip(view: HeatmapView) -> go.Heatmap:
     span = view.zmax - view.zmin
     gradient = [view.zmin + span * index / 255 for index in range(256)]
@@ -118,7 +145,10 @@ def _legend_strip(view: HeatmapView) -> go.Heatmap:
     )
 
 
-def build_heatmap(view: HeatmapView) -> go.Figure:
+def build_heatmap(
+    view: HeatmapView,
+    selected: frozenset[tuple[str, str]] = frozenset(),
+) -> go.Figure:
     """Build the default vs-reference heatmap for a visible window."""
     labels = [date_label(date) for date in view.dates]
     heatmap = go.Heatmap(
@@ -177,7 +207,34 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
             }
         )
 
-    traces: list[go.Heatmap | go.Scatter] = [heatmap]
+    reference_label = (
+        view.row_labels[view.reference_row] if view.reference_row is not None else None
+    )
+    for date_name, row_name in sorted(selected):
+        if date_name not in labels or row_name not in view.row_labels:
+            continue
+        if row_name == reference_label:
+            continue
+        shapes.append(
+            {
+                "type": "rect",
+                "xref": "x",
+                "yref": "y",
+                "x0": date_name,
+                "x1": date_name,
+                "x0shift": -0.5,
+                "x1shift": 0.5,
+                "y0": row_name,
+                "y1": row_name,
+                "y0shift": -0.5,
+                "y1shift": 0.5,
+                "line": {"color": SELECTED_LINE, "width": 2},
+                "fillcolor": "rgba(0,0,0,0)",
+                "layer": "above",
+            }
+        )
+
+    traces: list[go.Heatmap | go.Scatter] = [heatmap, _selection_grid(view)]
     if numbers_visible(len(labels)):
         traces.append(_text_overlay(view))
     traces.append(_legend_strip(view))

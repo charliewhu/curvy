@@ -7,17 +7,20 @@ from typing import Protocol
 
 import streamlit as st
 
-from curvy.chart import CHART_WIDTH, build_heatmap
-from curvy.curve import format_tenor
+from curvy.chart import CHART_WIDTH, build_heatmap, date_label
+from curvy.curve import format_tenor, format_value
 from curvy.service import (
     ADJACENT_STEPS,
     MIN_WINDOW_BUSINESS_DAYS,
     VIEW_MODES,
     HeatmapView,
+    SelectionSummary,
 )
 
 SELECTION_KEY = "selection"
 WINDOW_KEY = "window"
+CHART_KEY = "heatmap"
+PLACEHOLDER = "Select cells to see a total, mean, and net span."
 
 
 class HeatmapService(Protocol):
@@ -37,10 +40,60 @@ class HeatmapService(Protocol):
 
     def adjacent_steps_view(self, dates: tuple[dt.date, ...]) -> HeatmapView: ...
 
+    def summarise_selection(
+        self,
+        view: HeatmapView,
+        selected: list[tuple[dt.date, str]],
+    ) -> SelectionSummary: ...
+
 
 def _clear_selection() -> None:
     """Drop any selection when the view mode or reference changes."""
     st.session_state[SELECTION_KEY] = []
+    st.session_state.pop(CHART_KEY, None)
+
+
+def _event_points(event: object) -> list[object]:
+    selection = (
+        event.get("selection")
+        if isinstance(event, dict)
+        else getattr(event, "selection", None)
+    )
+    points = (
+        selection.get("points")
+        if isinstance(selection, dict)
+        else getattr(selection, "points", None)
+    )
+    return list(points or [])
+
+
+def _point_xy(point: object) -> tuple[str | None, str | None]:
+    if isinstance(point, dict):
+        return point.get("x"), point.get("y")
+    return getattr(point, "x", None), getattr(point, "y", None)
+
+
+def _label_to_date(view: HeatmapView) -> dict[str, dt.date]:
+    return {date_label(date): date for date in view.dates}
+
+
+def _render_readout(summary: SelectionSummary) -> None:
+    if summary.is_empty:
+        st.caption(PLACEHOLDER)
+        return
+    st.metric("Selected total", format_value(summary.grand_total))
+    st.dataframe(
+        [
+            {
+                "Date": date_label(column.date),
+                "Sum": format_value(column.total),
+                "Mean": format_value(column.mean),
+                "Net span": format_value(column.net_span),
+            }
+            for column in summary.columns
+        ],
+        hide_index=True,
+    )
 
 
 def render(service: HeatmapService) -> None:
@@ -82,4 +135,27 @@ def render(service: HeatmapService) -> None:
         )
         view = service.vs_reference_view(window, reference_tenor=reference_tenor)
 
-    st.plotly_chart(build_heatmap(view), width=CHART_WIDTH)
+    stored = frozenset(
+        (str(x), str(y)) for x, y in st.session_state.get(SELECTION_KEY, [])
+    )
+    event = st.plotly_chart(
+        build_heatmap(view, selected=stored),
+        width=CHART_WIDTH,
+        on_select="rerun",
+        selection_mode=("points", "box", "lasso"),
+        key=CHART_KEY,
+    )
+
+    labels = _label_to_date(view)
+    points = [
+        (x, y)
+        for point in _event_points(event)
+        for x, y in [_point_xy(point)]
+        if x in labels and y in view.row_labels
+    ]
+    st.session_state[SELECTION_KEY] = points
+    _render_readout(
+        service.summarise_selection(
+            view, [(labels[x], y) for x, y in points]
+        )
+    )

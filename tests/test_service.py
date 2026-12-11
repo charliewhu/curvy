@@ -216,3 +216,84 @@ def test_day_over_day_is_blank_when_today_is_outside_the_window() -> None:
 
     assert view.today_index is None
     assert view.day_change == (None,) * len(view.row_labels)
+
+
+def test_selection_summary_totals_sum_mean_and_net_span() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+    view = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+    today = view.dates[-1]
+
+    summary = service.summarise_selection(
+        view, [(today, "0.5"), (today, "1"), (today, "1.5")]
+    )
+
+    assert summary.count == 3
+    assert summary.grand_total == pytest.approx(1.05 + 2.10 + 3.15)
+    assert len(summary.columns) == 1
+    column = summary.columns[0]
+    assert column.date == today
+    assert column.total == pytest.approx(6.30)
+    assert column.mean == pytest.approx(2.10)
+    assert column.net_span == pytest.approx(3.15 - 1.05)
+
+
+def test_selection_summary_breaks_down_by_column_in_date_order() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+    view = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+    today, yesterday = view.dates[-1], view.dates[-2]
+
+    summary = service.summarise_selection(
+        view, [(today, "1"), (yesterday, "0.5"), (yesterday, "1")]
+    )
+
+    assert [column.date for column in summary.columns] == [yesterday, today]
+    assert summary.columns[0].count == 2
+    assert summary.grand_total == pytest.approx(
+        summary.columns[0].total + summary.columns[1].total
+    )
+
+
+def test_selection_ignores_the_reference_row_and_unknown_cells() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+    view = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+    today = view.dates[-1]
+
+    summary = service.summarise_selection(
+        view, [(today, "ref"), (today, "nope")]
+    )
+
+    assert summary.is_empty
+    assert summary.grand_total == 0.0
+
+
+def test_empty_selection_is_reported_as_empty() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+    view = service.vs_reference_view(
+        service.resolve_window(0, 11), reference_tenor=0.0
+    )
+
+    summary = service.summarise_selection(view, [])
+
+    assert summary.is_empty
+    assert summary.columns == ()
+
+
+def test_adjacent_selection_telescopes_to_the_first_to_last_tenor_spread() -> None:
+    service = CurveService(InMemoryCurveRepository(_ramping_curve()))
+    view = service.adjacent_steps_view(service.resolve_window(0, 11))
+    today = view.dates[-1]
+
+    summary = service.summarise_selection(
+        view,
+        [(today, "0-0.5"), (today, "0.5-1"), (today, "1-1.5")],
+    )
+
+    expected = 1.5 * (1 + 0.1 * 11) - 0.0 * (1 + 0.1 * 11)
+    assert summary.grand_total == pytest.approx(expected)
+    assert summary.grand_total == pytest.approx(3.15)
