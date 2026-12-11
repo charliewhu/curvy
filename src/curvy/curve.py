@@ -107,3 +107,13 @@ def format_value(value: float) -> str:
     if text == "-.00":
         text = ".00"
     return text
+
+
+def format_signed(value: float | None) -> str:
+    """Format a day-over-day change with an explicit sign, or a dash when absent."""
+    if value is None:
+        return "—"
+    text = format_value(value)
+    if value > 0:
+        return f"+{text}"
+    return text

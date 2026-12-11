@@ -202,3 +202,76 @@ def test_legend_bounds_track_the_visible_window() -> None:
     wide_text = [annotation.text for annotation in wide.layout.annotations]
     assert "2.00" in narrow_text
     assert "10.00" in wide_text
+
+
+def _view_with_today() -> HeatmapView:
+    return HeatmapView(
+        dates=(dt.date(2026, 12, 9), dt.date(2026, 12, 10)),
+        row_labels=("ref", "0.5", "1"),
+        values=(
+            (None, None),
+            (0.5, 0.75),
+            (1.0, 1.4),
+        ),
+        reference_row=0,
+        zmin=0.5,
+        zmax=1.4,
+        today_index=1,
+        day_change=(None, 0.25, 0.4),
+    )
+
+
+def _delta_texts(figure) -> dict[str, str]:
+    return {
+        annotation.y: annotation.text
+        for annotation in figure.layout.annotations
+        if annotation.yref == "y" and annotation.y in _view_with_today().row_labels
+    }
+
+
+def test_day_change_panel_shows_signed_values_and_a_dash_for_the_reference_row() -> None:
+    figure = build_heatmap(_view_with_today())
+
+    texts = _delta_texts(figure)
+
+    assert texts["ref"] == "—"
+    assert texts["0.5"] == "+.25"
+    assert texts["1"] == "+.40"
+
+
+def test_day_change_panel_has_a_header() -> None:
+    figure = build_heatmap(_view_with_today())
+
+    assert any("Δ 1d" in annotation.text for annotation in figure.layout.annotations)
+
+
+def test_today_column_is_outlined_and_its_header_is_bold_when_visible() -> None:
+    figure = build_heatmap(_view_with_today())
+
+    outlines = [
+        shape
+        for shape in figure.layout.shapes
+        if shape.type == "rect" and shape.x0 == "Thu 10"
+    ]
+
+    assert len(outlines) == 1
+    assert "<b>Thu 10</b>" in list(figure.layout.xaxis.ticktext)
+
+
+def test_today_emphasis_is_absent_when_today_is_not_visible() -> None:
+    view = HeatmapView(
+        dates=(dt.date(2026, 12, 9), dt.date(2026, 12, 10)),
+        row_labels=("ref", "0.5"),
+        values=((None, None), (0.5, 0.75)),
+        reference_row=0,
+        zmin=0.5,
+        zmax=0.75,
+        today_index=None,
+        day_change=(),
+    )
+
+    figure = build_heatmap(view)
+
+    assert [shape for shape in figure.layout.shapes if shape.type == "rect" and shape.x0 == "Thu 10"] == []
+    assert not any("<b>" in text for text in figure.layout.xaxis.ticktext)
+    assert _delta_texts(figure) == {"ref": "—", "0.5": "—"}
