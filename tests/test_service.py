@@ -85,3 +85,27 @@ def test_view_only_uses_requested_dates(service: CurveService) -> None:
 
     assert view.dates == window
     assert len(view.values[0]) == 2
+
+
+def test_adjacent_steps_have_consecutive_tenor_labels_and_differences(
+    service: CurveService,
+) -> None:
+    view = service.adjacent_steps_view(service.default_window())
+
+    assert view.dates == service.default_window()
+    assert view.row_labels == ("0-0.5", "0.5-1", "1-1.5", "1.5-2", "2-2.5", "2.5-3")
+    assert view.reference_row is None
+    for row in view.values:
+        assert row == pytest.approx((0.5,) * len(view.dates))
+
+
+def test_adjacent_steps_telescope_to_the_first_to_last_tenor_spread(
+    service: CurveService,
+) -> None:
+    window = service.default_window()
+    view = service.adjacent_steps_view(window)
+
+    for column in range(len(window)):
+        total = sum(row[column] for row in view.values if row[column] is not None)
+
+        assert total == pytest.approx(3.0)

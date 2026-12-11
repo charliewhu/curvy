@@ -92,3 +92,46 @@ def test_legend_strip_shows_window_minimum_and_maximum() -> None:
     annotation_text = [annotation.text for annotation in figure.layout.annotations]
     assert ".50" in annotation_text
     assert "3.25" in annotation_text
+
+
+def _adjacent_view() -> HeatmapView:
+    return HeatmapView(
+        dates=(dt.date(2026, 12, 9), dt.date(2026, 12, 10)),
+        row_labels=("0-0.5", "0.5-1", "1-1.5", "1.5-2", "2-2.5", "2.5-3"),
+        values=(
+            (-0.9, -0.8),
+            (-0.4, -0.3),
+            (0.1, 0.2),
+            (0.6, 0.7),
+            (1.1, 1.2),
+            (1.6, 1.7),
+        ),
+        reference_row=None,
+        zmin=-0.9,
+        zmax=1.7,
+    )
+
+
+def test_adjacent_view_has_six_rows_and_no_reference_shape() -> None:
+    figure = build_heatmap(_adjacent_view())
+    heatmap = figure.data[0]
+
+    assert list(heatmap.y) == ["0-0.5", "0.5-1", "1-1.5", "1.5-2", "2-2.5", "2.5-3"]
+    assert len(heatmap.z) == 6
+    assert [shape for shape in figure.layout.shapes if shape.fillcolor == "#d9d9d9"] == []
+
+
+def test_adjacent_view_scale_and_legend_use_its_own_bounds() -> None:
+    figure = build_heatmap(_adjacent_view())
+    heatmap = figure.data[0]
+    strip = next(
+        trace for trace in figure.data if trace.type == "heatmap" and len(trace.x) == 256
+    )
+
+    assert heatmap.zmin == pytest.approx(-0.9)
+    assert heatmap.zmax == pytest.approx(1.7)
+    assert strip.z[0][0] == pytest.approx(-0.9)
+    assert strip.z[0][-1] == pytest.approx(1.7)
+    annotation_text = [annotation.text for annotation in figure.layout.annotations]
+    assert "-.90" in annotation_text
+    assert "1.70" in annotation_text

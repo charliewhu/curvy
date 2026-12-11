@@ -9,7 +9,9 @@ import streamlit as st
 
 from curvy.chart import CHART_WIDTH, build_heatmap
 from curvy.curve import format_tenor
-from curvy.service import HeatmapView
+from curvy.service import ADJACENT_STEPS, VIEW_MODES, HeatmapView
+
+SELECTION_KEY = "selection"
 
 
 class HeatmapService(Protocol):
@@ -25,19 +27,36 @@ class HeatmapService(Protocol):
         reference_tenor: float = 0.0,
     ) -> HeatmapView: ...
 
+    def adjacent_steps_view(self, dates: tuple[dt.date, ...]) -> HeatmapView: ...
+
+
+def _clear_selection() -> None:
+    """Drop any selection when the view mode or reference changes."""
+    st.session_state[SELECTION_KEY] = []
+
 
 def render(service: HeatmapService) -> None:
     """Render the forward curve heatmap using the injected service."""
     st.title("Forward curve")
-    reference_tenor = st.selectbox(
-        "Reference tenor",
-        options=service.available_tenors(),
-        index=0,
-        format_func=format_tenor,
-        key="reference_tenor",
+    mode = st.radio(
+        "View mode",
+        options=VIEW_MODES,
+        key="mode",
+        on_change=_clear_selection,
     )
-    view = service.vs_reference_view(
-        service.default_window(),
-        reference_tenor=reference_tenor,
-    )
+
+    dates = service.default_window()
+    if mode == ADJACENT_STEPS:
+        view = service.adjacent_steps_view(dates)
+    else:
+        reference_tenor = st.selectbox(
+            "Reference tenor",
+            options=service.available_tenors(),
+            index=0,
+            format_func=format_tenor,
+            key="reference_tenor",
+            on_change=_clear_selection,
+        )
+        view = service.vs_reference_view(dates, reference_tenor=reference_tenor)
+
     st.plotly_chart(build_heatmap(view), width=CHART_WIDTH)
