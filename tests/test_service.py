@@ -288,3 +288,28 @@ def test_adjacent_selection_telescopes_to_the_first_to_last_tenor_spread() -> No
     expected = 1.5 * (1 + 0.1 * 11) - 0.0 * (1 + 0.1 * 11)
     assert summary.grand_total == pytest.approx(expected)
     assert summary.grand_total == pytest.approx(3.15)
+
+
+def test_raw_window_returns_the_visible_long_format_curve() -> None:
+    service = CurveService(InMemoryCurveRepository(_fake_curve()))
+    window = service.resolve_window(0, 11)
+
+    frame = service.raw_window(window)
+
+    assert frame.columns == ["date", "tenor", "spread"]
+    assert frame.height == len(window) * len(TENORS)
+    assert set(frame.get_column("date").to_list()) == set(window)
+    assert frame.get_column("date").to_list() == sorted(
+        frame.get_column("date").to_list()
+    )
+    assert frame.get_column("tenor").to_list()[: len(TENORS)] == list(TENORS)
+
+
+def test_raw_window_only_includes_the_requested_dates() -> None:
+    service = CurveService(InMemoryCurveRepository(_fake_curve()))
+    window = service.resolve_window(0, 11)[:10]
+
+    frame = service.raw_window(window)
+
+    assert set(frame.get_column("date").to_list()) == set(window)
+    assert frame.height == 10 * len(TENORS)

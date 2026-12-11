@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Protocol
 
+import polars as pl
 import streamlit as st
 
 from curvy.chart import CHART_WIDTH, build_heatmap, date_label
@@ -40,6 +41,8 @@ class HeatmapService(Protocol):
     ) -> HeatmapView: ...
 
     def adjacent_steps_view(self, dates: tuple[dt.date, ...]) -> HeatmapView: ...
+
+    def raw_window(self, dates: tuple[dt.date, ...]) -> pl.DataFrame: ...
 
     def summarise_selection(
         self,
@@ -170,3 +173,6 @@ def render(service: HeatmapService) -> None:
             view, [(labels[x], y) for x, y in points]
         )
     )
+
+    st.subheader("Raw data")
+    st.dataframe(service.raw_window(view.dates), hide_index=True)

@@ -151,3 +151,13 @@ def test_selection_outlines_are_drawn_from_the_widget_state_in_the_same_run() ->
     ]
     assert len(outlines) == 1
     assert outlines[0]["x0"] == today
+
+
+def test_app_shows_the_visible_window_as_a_raw_table() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert len(app.dataframe) == 1
+    table = app.dataframe[0].value
+    assert list(table.columns) == ["date", "tenor", "spread"]
+    assert len(table) == 10 * 7

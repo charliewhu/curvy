@@ -229,6 +229,15 @@ class CurveService:
         )
         return replace(view, day_change=self.day_over_day(view))
 
+    def raw_window(self, dates: tuple[dt.date, ...]) -> pl.DataFrame:
+        """The unformatted long-format curve for the visible window."""
+        return (
+            self._validated_curve()
+            .filter(pl.col("date").is_in(dates))
+            .sort(["date", "tenor"])
+            .select(["date", "tenor", "spread"])
+        )
+
     def summarise_selection(
         self,
         view: HeatmapView,
