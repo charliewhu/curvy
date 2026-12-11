@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 from curvy.curve import format_signed, format_value
 from curvy.service import HeatmapView
 
-VIRIDIS = "Viridis"
+COLORSCALE = "Greys"
 LUMINANCE_THRESHOLD = 0.55
 WHITE_TEXT = "white"
 DARK_TEXT = "#111111"
@@ -31,8 +31,8 @@ MIN_DATE_LABEL_WIDTH = 56
 
 
 def date_label(date: dt.date) -> str:
-    """Short weekday plus day of month, e.g. ``Wed 9``."""
-    return f"{date:%a} {date.day}"
+    """Day of month plus short month, e.g. ``10 Dec``."""
+    return f"{date.day} {date:%b}"
 
 
 def _date_ids(view: HeatmapView) -> list[str]:
@@ -85,7 +85,7 @@ def text_colour(value: float, zmin: float, zmax: float) -> str:
     """White on dark cells, near-black on bright cells, switching at mid luminance."""
     fraction = 0.0 if zmax == zmin else (value - zmin) / (zmax - zmin)
     fraction = min(max(fraction, 0.0), 1.0)
-    rgb = pc.sample_colorscale(VIRIDIS, fraction)[0]
+    rgb = pc.sample_colorscale(COLORSCALE, fraction)[0]
     return WHITE_TEXT if _relative_luminance(rgb) < LUMINANCE_THRESHOLD else DARK_TEXT
 
 
@@ -149,7 +149,7 @@ def _legend_strip(view: HeatmapView) -> go.Heatmap:
         z=[gradient],
         x=list(range(256)),
         y=[0],
-        colorscale=VIRIDIS,
+        colorscale=COLORSCALE,
         zmin=view.zmin,
         zmax=view.zmax,
         showscale=False,
@@ -171,7 +171,7 @@ def build_heatmap(
         z=[list(row) for row in view.values],
         x=ids,
         y=list(view.row_labels),
-        colorscale=VIRIDIS,
+        colorscale=COLORSCALE,
         zmin=view.zmin,
         zmax=view.zmax,
         showscale=False,

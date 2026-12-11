@@ -56,7 +56,7 @@ def test_adjacent_mode_shows_six_rows_and_hides_the_reference_control() -> None:
 
 def test_changing_mode_clears_the_selection() -> None:
     app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
-    app.session_state[SELECTION_KEY] = [("Wed 9", "0.5")]
+    app.session_state[SELECTION_KEY] = [("2026-12-09", "0.5")]
 
     app.radio(key="mode").set_value("adjacent steps")
     app.run(timeout=20)
@@ -67,7 +67,7 @@ def test_changing_mode_clears_the_selection() -> None:
 
 def test_changing_reference_clears_the_selection() -> None:
     app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
-    app.session_state[SELECTION_KEY] = [("Wed 9", "0.5")]
+    app.session_state[SELECTION_KEY] = [("2026-12-09", "0.5")]
 
     app.selectbox(key="reference_tenor").set_value(1.0)
     app.run(timeout=20)

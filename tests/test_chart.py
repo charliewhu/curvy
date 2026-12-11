@@ -9,7 +9,6 @@ from curvy.chart import (
     SELECTED_LINE,
     build_heatmap,
     cell_width,
-    date_label,
     visible_tick_labels,
 )
 from curvy.service import HeatmapView
@@ -47,8 +46,8 @@ def test_heatmap_trace_structure() -> None:
     assert list(heatmap.z[0]) == [None, None]
     assert list(heatmap.z[1]) == [0.5, 0.75]
     stops = [stop[1] for stop in heatmap.colorscale]
-    assert stops[0] == "#440154"
-    assert stops[-1] == "#fde725"
+    assert stops[0] == "rgb(255,255,255)"
+    assert stops[-1] == "rgb(0,0,0)"
 
 
 def test_axes_are_categorical_with_spot_at_the_top() -> None:
@@ -189,7 +188,6 @@ def test_long_window_keeps_every_date_category_distinct() -> None:
     figure = build_heatmap(view)
     categories = list(figure.data[0].x)
 
-    assert len({date_label(date) for date in view.dates}) < len(view.dates)
     assert len(categories) == 260
     assert len(set(categories)) == 260
     assert categories == [date.isoformat() for date in view.dates]
@@ -309,7 +307,7 @@ def test_today_column_is_outlined_and_its_header_is_bold_when_visible() -> None:
     ]
 
     assert len(outlines) == 1
-    assert tuple(figure.layout.xaxis.ticktext) == ("Wed 9", "<b>Thu 10</b>")
+    assert tuple(figure.layout.xaxis.ticktext) == ("9 Dec", "<b>10 Dec</b>")
     assert tuple(figure.layout.xaxis.tickvals) == ("2026-12-09", "2026-12-10")
 
 
