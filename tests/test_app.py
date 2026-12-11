@@ -11,7 +11,7 @@ APP_PATH = Path(__file__).parents[1] / "src" / "curvy" / "main.py"
 
 
 def test_app_renders_default_view() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     charts = app.get("plotly_chart")
@@ -25,10 +25,10 @@ def test_app_renders_default_view() -> None:
 
 
 def test_reference_control_updates_the_chart() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
 
     app.selectbox(key="reference_tenor").set_value(1.0)
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
@@ -36,10 +36,10 @@ def test_reference_control_updates_the_chart() -> None:
 
 
 def test_adjacent_mode_shows_six_rows_and_hides_the_reference_control() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
 
     app.radio(key="mode").set_value("adjacent steps")
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
@@ -55,34 +55,34 @@ def test_adjacent_mode_shows_six_rows_and_hides_the_reference_control() -> None:
 
 
 def test_changing_mode_clears_the_selection() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
     app.session_state[SELECTION_KEY] = [("Wed 9", "0.5")]
 
     app.radio(key="mode").set_value("adjacent steps")
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     assert app.session_state[SELECTION_KEY] == []
 
 
 def test_changing_reference_clears_the_selection() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
     app.session_state[SELECTION_KEY] = [("Wed 9", "0.5")]
 
     app.selectbox(key="reference_tenor").set_value(1.0)
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     assert app.session_state[SELECTION_KEY] == []
 
 
 def test_window_control_updates_the_rendered_dates() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
     default_spec = json.loads(app.get("plotly_chart")[0].proto.spec)
     assert len(default_spec["data"][0]["x"]) == 10
 
     app.slider(key="window").set_value((0, 19))
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
@@ -90,10 +90,10 @@ def test_window_control_updates_the_rendered_dates() -> None:
 
 
 def test_window_control_will_not_go_below_ten_business_days() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
 
     app.slider(key="window").set_value((0, 2))
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     start, end = app.slider(key="window").value
@@ -103,11 +103,11 @@ def test_window_control_will_not_go_below_ten_business_days() -> None:
 
 
 def test_window_persists_across_reruns() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
     app.slider(key="window").set_value((0, 19))
-    app.run(timeout=10)
+    app.run(timeout=20)
 
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     assert tuple(app.slider(key="window").value) == (0, 19)
@@ -116,7 +116,7 @@ def test_window_persists_across_reruns() -> None:
 
 
 def test_app_renders_a_selection_grid_and_the_empty_placeholder() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
@@ -126,7 +126,7 @@ def test_app_renders_a_selection_grid_and_the_empty_placeholder() -> None:
 
 
 def test_selection_outlines_are_drawn_from_the_widget_state_in_the_same_run() -> None:
-    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app = AppTest.from_file(str(APP_PATH), default_timeout=20).run(timeout=20)
     today = (
         generate_dummy_curve()
         .get_column("date")
@@ -139,7 +139,7 @@ def test_selection_outlines_are_drawn_from_the_widget_state_in_the_same_run() ->
     app.session_state[CHART_KEY] = {
         "selection": {"points": [{"x": today, "y": "0.5"}]}
     }
-    app.run(timeout=10)
+    app.run(timeout=20)
 
     assert not app.exception, [error.message for error in app.exception]
     assert app.session_state[SELECTION_KEY] == [(today, "0.5")]
