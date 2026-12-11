@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 from dataclasses import dataclass
 from typing import Protocol
 
 import polars as pl
 
 from curvy.curve import TENORS, CurveSchema, format_tenor
+
+VS_REFERENCE = "vs reference"
+ADJACENT_STEPS = "adjacent steps"
+VIEW_MODES = (VS_REFERENCE, ADJACENT_STEPS)
 
 
 class CurveRepository(Protocol):
@@ -98,6 +103,38 @@ class CurveService:
             row_labels=tuple(label for label, _, _ in rows),
             values=tuple(values for _, values, _ in rows),
             reference_row=reference_row,
+            zmin=zmin,
+            zmax=zmax,
+        )
+
+    def adjacent_steps_view(self, dates: tuple[dt.date, ...]) -> HeatmapView:
+        """View each cell as the difference from the preceding tenor."""
+        frame = self._validated_curve().filter(pl.col("date").is_in(dates))
+        spreads: dict[dt.date, dict[float, float]] = {}
+        for date, tenor, spread in frame.select(["date", "tenor", "spread"]).iter_rows():
+            spreads.setdefault(date, {})[tenor] = spread
+
+        visible_dates = tuple(dates)
+        pairs = tuple(itertools.pairwise(TENORS))
+        rows = [
+            (
+                f"{format_tenor(previous)}-{format_tenor(current)}",
+                tuple(
+                    spreads[date][current] - spreads[date][previous]
+                    for date in visible_dates
+                ),
+            )
+            for previous, current in pairs
+        ]
+        scale_values = [value for _, values in rows for value in values]
+        zmin = min(scale_values) if scale_values else 0.0
+        zmax = max(scale_values) if scale_values else 1.0
+
+        return HeatmapView(
+            dates=visible_dates,
+            row_labels=tuple(label for label, _ in rows),
+            values=tuple(values for _, values in rows),
+            reference_row=None,
             zmin=zmin,
             zmax=zmax,
         )

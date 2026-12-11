@@ -3,6 +3,8 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from curvy.app import SELECTION_KEY
+
 APP_PATH = Path(__file__).parents[1] / "src" / "curvy" / "main.py"
 
 
@@ -29,3 +31,44 @@ def test_reference_control_updates_the_chart() -> None:
     assert not app.exception, [error.message for error in app.exception]
     spec = json.loads(app.get("plotly_chart")[0].proto.spec)
     assert spec["data"][0]["y"][2] == "ref"
+
+
+def test_adjacent_mode_shows_six_rows_and_hides_the_reference_control() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+
+    app.radio(key="mode").set_value("adjacent steps")
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert spec["data"][0]["y"] == [
+        "0-0.5",
+        "0.5-1",
+        "1-1.5",
+        "1.5-2",
+        "2-2.5",
+        "2.5-3",
+    ]
+    assert "reference_tenor" not in [box.key for box in app.selectbox]
+
+
+def test_changing_mode_clears_the_selection() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app.session_state[SELECTION_KEY] = [("Wed 9", "0.5")]
+
+    app.radio(key="mode").set_value("adjacent steps")
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert app.session_state[SELECTION_KEY] == []
+
+
+def test_changing_reference_clears_the_selection() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app.session_state[SELECTION_KEY] = [("Wed 9", "0.5")]
+
+    app.selectbox(key="reference_tenor").set_value(1.0)
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert app.session_state[SELECTION_KEY] == []

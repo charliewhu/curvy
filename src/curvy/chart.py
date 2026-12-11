@@ -101,6 +101,26 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
         ygap=1,
     )
 
+    shapes: list[dict[str, object]] = []
+    if view.reference_row is not None:
+        reference_label = view.row_labels[view.reference_row]
+        shapes.append(
+            {
+                "type": "rect",
+                "xref": "paper",
+                "yref": "y",
+                "x0": 0,
+                "x1": 1,
+                "y0": reference_label,
+                "y1": reference_label,
+                "y0shift": -0.5,
+                "y1shift": 0.5,
+                "fillcolor": REFERENCE_FILL,
+                "line": {"width": 0},
+                "layer": "below",
+            }
+        )
+
     figure = go.Figure(data=[heatmap, _text_overlay(view), _legend_strip(view)])
     figure.update_layout(
         width=CHART_WIDTH,
@@ -156,21 +176,6 @@ def build_heatmap(view: HeatmapView) -> go.Figure:
                 "font": {"size": 10},
             },
         ],
-        shapes=[
-            {
-                "type": "rect",
-                "xref": "paper",
-                "yref": "y",
-                "x0": 0,
-                "x1": 1,
-                "y0": "ref",
-                "y1": "ref",
-                "y0shift": -0.5,
-                "y1shift": 0.5,
-                "fillcolor": REFERENCE_FILL,
-                "line": {"width": 0},
-                "layer": "below",
-            }
-        ],
+        shapes=shapes,
     )
     return figure
