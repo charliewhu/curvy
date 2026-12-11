@@ -72,3 +72,40 @@ def test_changing_reference_clears_the_selection() -> None:
 
     assert not app.exception, [error.message for error in app.exception]
     assert app.session_state[SELECTION_KEY] == []
+
+
+def test_window_control_updates_the_rendered_dates() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    default_spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert len(default_spec["data"][0]["x"]) == 10
+
+    app.slider(key="window").set_value((0, 19))
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert len(spec["data"][0]["x"]) == 20
+
+
+def test_window_control_will_not_go_below_ten_business_days() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+
+    app.slider(key="window").set_value((0, 2))
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert len(spec["data"][0]["x"]) == 10
+
+
+def test_window_persists_across_reruns() -> None:
+    app = AppTest.from_file(str(APP_PATH), default_timeout=10).run(timeout=10)
+    app.slider(key="window").set_value((0, 19))
+    app.run(timeout=10)
+
+    app.run(timeout=10)
+
+    assert not app.exception, [error.message for error in app.exception]
+    assert tuple(app.slider(key="window").value) == (0, 19)
+    spec = json.loads(app.get("plotly_chart")[0].proto.spec)
+    assert len(spec["data"][0]["x"]) == 20
