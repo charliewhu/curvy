@@ -1,8 +1,17 @@
 import datetime as dt
+import itertools
+import math
 
 import pytest
 
-from curvy.chart import SELECTED_LINE, build_heatmap
+from curvy.chart import (
+    MIN_DATE_LABEL_WIDTH,
+    SELECTED_LINE,
+    build_heatmap,
+    cell_width,
+    date_label,
+    visible_tick_labels,
+)
 from curvy.service import HeatmapView
 
 
@@ -33,7 +42,7 @@ def test_heatmap_trace_structure() -> None:
     assert heatmap.showscale is False
     assert heatmap.zmin == pytest.approx(0.5)
     assert heatmap.zmax == pytest.approx(3.25)
-    assert list(heatmap.x) == ["Wed 9", "Thu 10"]
+    assert list(heatmap.x) == ["2026-12-09", "2026-12-10"]
     assert list(heatmap.y) == ["ref", "0.5", "1", "1.5", "2", "2.5", "3"]
     assert list(heatmap.z[0]) == [None, None]
     assert list(heatmap.z[1]) == [0.5, 0.75]
@@ -46,7 +55,7 @@ def test_axes_are_categorical_with_spot_at_the_top() -> None:
     figure = build_heatmap(_view())
 
     assert figure.layout.xaxis.type == "category"
-    assert figure.layout.xaxis.categoryarray == ("Wed 9", "Thu 10")
+    assert figure.layout.xaxis.categoryarray == ("2026-12-09", "2026-12-10")
     assert figure.layout.yaxis.type == "category"
     assert figure.layout.yaxis.autorange == "reversed"
 
@@ -156,6 +165,36 @@ def _view_with_dates(count: int) -> HeatmapView:
     )
 
 
+def _weekday_view(count: int) -> HeatmapView:
+    day = dt.date(2026, 12, 10)
+    dates: list[dt.date] = []
+    while len(dates) < count:
+        if day.weekday() < 5:
+            dates.append(day)
+        day -= dt.timedelta(days=1)
+    dates.reverse()
+    return HeatmapView(
+        dates=tuple(dates),
+        row_labels=("0.5",),
+        values=(tuple(0.1 * (index + 1) for index in range(count)),),
+        reference_row=None,
+        zmin=0.1,
+        zmax=0.1 * count,
+    )
+
+
+def test_long_window_keeps_every_date_category_distinct() -> None:
+    view = _weekday_view(260)
+
+    figure = build_heatmap(view)
+    categories = list(figure.data[0].x)
+
+    assert len({date_label(date) for date in view.dates}) < len(view.dates)
+    assert len(categories) == 260
+    assert len(set(categories)) == 260
+    assert categories == [date.isoformat() for date in view.dates]
+
+
 def test_numbers_are_shown_when_cells_are_wide_enough() -> None:
     figure = build_heatmap(_view_with_dates(10))
     overlay = next(
@@ -183,6 +222,21 @@ def test_headers_thin_out_as_the_window_grows() -> None:
     assert len(narrow.layout.xaxis.tickvals) == 10
     assert len(wide.layout.xaxis.tickvals) < 50
     assert len(wide.layout.xaxis.tickvals) >= 2
+
+
+def test_forced_today_header_never_collides_with_its_neighbours() -> None:
+    labels = [f"2026-12-{day:02d}" for day in range(1, 41)]
+    must_include = labels[7]
+
+    ticks = visible_tick_labels(labels, must_include=must_include)
+
+    step = math.ceil(MIN_DATE_LABEL_WIDTH / cell_width(len(labels)))
+    positions = [labels.index(tick) for tick in ticks]
+    assert must_include in ticks
+    assert all(
+        later - earlier >= step
+        for earlier, later in itertools.pairwise(positions)
+    )
 
 
 def test_legend_bounds_track_the_visible_window() -> None:
@@ -251,11 +305,12 @@ def test_today_column_is_outlined_and_its_header_is_bold_when_visible() -> None:
     outlines = [
         shape
         for shape in figure.layout.shapes
-        if shape.type == "rect" and shape.x0 == "Thu 10"
+        if shape.type == "rect" and shape.x0 == "2026-12-10"
     ]
 
     assert len(outlines) == 1
-    assert "<b>Thu 10</b>" in list(figure.layout.xaxis.ticktext)
+    assert tuple(figure.layout.xaxis.ticktext) == ("Wed 9", "<b>Thu 10</b>")
+    assert tuple(figure.layout.xaxis.tickvals) == ("2026-12-09", "2026-12-10")
 
 
 def test_today_emphasis_is_absent_when_today_is_not_visible() -> None:
@@ -272,7 +327,7 @@ def test_today_emphasis_is_absent_when_today_is_not_visible() -> None:
 
     figure = build_heatmap(view)
 
-    assert [shape for shape in figure.layout.shapes if shape.type == "rect" and shape.x0 == "Thu 10"] == []
+    assert [shape for shape in figure.layout.shapes if shape.type == "rect" and shape.x0 == "2026-12-10"] == []
     assert not any("<b>" in text for text in figure.layout.xaxis.ticktext)
     assert _delta_texts(figure) == {"ref": "—", "0.5": "—"}
 
@@ -292,7 +347,7 @@ def test_selection_grid_covers_every_non_reference_cell() -> None:
 def test_selected_cells_are_outlined_and_the_reference_row_is_not() -> None:
     figure = build_heatmap(
         _view_with_today(),
-        selected=frozenset({("Thu 10", "0.5"), ("Thu 10", "ref")}),
+        selected=frozenset({("2026-12-10", "0.5"), ("2026-12-10", "ref")}),
     )
 
     outlines = [
@@ -302,5 +357,5 @@ def test_selected_cells_are_outlined_and_the_reference_row_is_not() -> None:
     ]
 
     assert len(outlines) == 1
-    assert outlines[0].x0 == "Thu 10"
+    assert outlines[0].x0 == "2026-12-10"
     assert outlines[0].y0 == "0.5"

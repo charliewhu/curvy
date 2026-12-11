@@ -35,6 +35,16 @@ def date_label(date: dt.date) -> str:
     return f"{date:%a} {date.day}"
 
 
+def _date_ids(view: HeatmapView) -> list[str]:
+    """Stable category identities: ISO dates never collide across a long window."""
+    return [date.isoformat() for date in view.dates]
+
+
+def _date_labels(view: HeatmapView) -> list[str]:
+    """Short display labels for the date headers."""
+    return [date_label(date) for date in view.dates]
+
+
 def cell_width(columns: int) -> float:
     """Server-side estimate of one cell's width at the fixed chart width."""
     return PLOT_WIDTH / columns if columns else PLOT_WIDTH
@@ -52,6 +62,10 @@ def visible_tick_labels(
     step = max(1, math.ceil(MIN_DATE_LABEL_WIDTH / cell_width(len(labels))))
     ticks = labels[::step]
     if must_include is not None and must_include in labels and must_include not in ticks:
+        forced = labels.index(must_include)
+        ticks = [
+            tick for tick in ticks if abs(labels.index(tick) - forced) >= step
+        ]
         ticks.append(must_include)
         ticks.sort(key=labels.index)
     return ticks
@@ -76,7 +90,7 @@ def text_colour(value: float, zmin: float, zmax: float) -> str:
 
 
 def _text_overlay(view: HeatmapView) -> go.Scatter:
-    dates = [date_label(date) for date in view.dates]
+    dates = _date_ids(view)
     xs: list[str] = []
     ys: list[str] = []
     texts: list[str] = []
@@ -104,7 +118,7 @@ def _text_overlay(view: HeatmapView) -> go.Scatter:
 
 def _selection_grid(view: HeatmapView) -> go.Scatter:
     """Invisible cell-centre markers; heatmap cells themselves are not selectable."""
-    dates = [date_label(date) for date in view.dates]
+    dates = _date_ids(view)
     xs: list[str] = []
     ys: list[str] = []
     for index, (row_label, values) in enumerate(
@@ -150,10 +164,12 @@ def build_heatmap(
     selected: frozenset[tuple[str, str]] = frozenset(),
 ) -> go.Figure:
     """Build the default vs-reference heatmap for a visible window."""
-    labels = [date_label(date) for date in view.dates]
+    ids = _date_ids(view)
+    labels = _date_labels(view)
+    display = dict(zip(ids, labels, strict=True))
     heatmap = go.Heatmap(
         z=[list(row) for row in view.values],
-        x=labels,
+        x=ids,
         y=list(view.row_labels),
         colorscale=VIRIDIS,
         zmin=view.zmin,
@@ -164,11 +180,7 @@ def build_heatmap(
         ygap=1,
     )
 
-    today_label = (
-        date_label(view.dates[view.today_index])
-        if view.today_index is not None
-        else None
-    )
+    today_id = ids[view.today_index] if view.today_index is not None else None
 
     shapes: list[dict[str, object]] = []
     if view.reference_row is not None:
@@ -189,14 +201,14 @@ def build_heatmap(
                 "layer": "below",
             }
         )
-    if today_label is not None:
+    if today_id is not None:
         shapes.append(
             {
                 "type": "rect",
                 "xref": "x",
                 "yref": "paper",
-                "x0": today_label,
-                "x1": today_label,
+                "x0": today_id,
+                "x1": today_id,
                 "x0shift": -0.5,
                 "x1shift": 0.5,
                 "y0": 0.08,
@@ -211,7 +223,7 @@ def build_heatmap(
         view.row_labels[view.reference_row] if view.reference_row is not None else None
     )
     for date_name, row_name in sorted(selected):
-        if date_name not in labels or row_name not in view.row_labels:
+        if date_name not in ids or row_name not in view.row_labels:
             continue
         if row_name == reference_label:
             continue
@@ -235,14 +247,15 @@ def build_heatmap(
         )
 
     traces: list[go.Heatmap | go.Scatter] = [heatmap, _selection_grid(view)]
-    if numbers_visible(len(labels)):
+    if numbers_visible(len(ids)):
         traces.append(_text_overlay(view))
     traces.append(_legend_strip(view))
 
     figure = go.Figure(data=traces)
-    tick_labels = visible_tick_labels(labels, must_include=today_label)
+    tick_ids = visible_tick_labels(ids, must_include=today_id)
     tick_text = [
-        f"<b>{label}</b>" if label == today_label else label for label in tick_labels
+        f"<b>{display[tick_id]}</b>" if tick_id == today_id else display[tick_id]
+        for tick_id in tick_ids
     ]
     annotations: list[dict[str, object]] = [
         {
@@ -306,10 +319,10 @@ def build_heatmap(
         xaxis={
             "type": "category",
             "categoryorder": "array",
-            "categoryarray": labels,
+            "categoryarray": ids,
             "domain": [0.0, MAIN_X_END],
             "tickmode": "array",
-            "tickvals": tick_labels,
+            "tickvals": tick_ids,
             "ticktext": tick_text,
             "showgrid": False,
         },
